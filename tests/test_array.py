@@ -1192,6 +1192,38 @@ class TestComparisonOperators:
         assert (a == (1, 0, 3)).tolist() == [True, False, True]
         assert (a == array.array('B', [1, 0, 3])).tolist() == [True, False, True]
 
+    @pytest.mark.parametrize('sequence', [list, tuple, lambda values: array.array('d', values)])
+    @pytest.mark.parametrize('op', [operator.eq, operator.ne])
+    @pytest.mark.parametrize('reverse', [False, True])
+    @pytest.mark.parametrize('dtype, values, other', [
+        ('f16', [1.0, 2.0], [1.0001, 2.0]),
+        ('u8', [1, 2], [1.5, 2.0]),
+        ('u8', [1, 2], [257, 2]),
+        ('i8', [-1, 2], [-129, 2]),
+    ])
+    def test_sequence_comparisons_use_original_values(self, sequence, op, reverse, dtype, values, other):
+        a = Array(dtype, values, trailing_bits='0b1')
+        operand = sequence(other)
+        original_data = a.data.copy()
+        expected = [op(x, y) for x, y in zip(a, operand)]
+        result = op(operand, a) if reverse else op(a, operand)
+        assert isinstance(result, Array)
+        assert result.dtype == Dtype('bool')
+        assert result.to_list() == expected
+        assert a.data == original_data
+        assert list(operand) == other
+
+    @pytest.mark.parametrize('op', [operator.eq, operator.ne])
+    def test_sequence_comparison_with_empty_or_different_length(self, op):
+        assert op(Array('u8'), []).to_list() == []
+        with pytest.raises(ValueError, match='different lengths'):
+            op(Array('u8', [1]), [257, 2])
+
+    @pytest.mark.parametrize('op', [operator.eq, operator.ne])
+    def test_sequence_comparison_does_not_coerce_strings(self, op):
+        a = Array('hex8', ['ab', 'cd'])
+        assert op(a, ['AB', 'cd']).to_list() == [op('ab', 'AB'), op('cd', 'cd')]
+
     def test_equals_with_bytes_is_elementwise(self):
         a = Array('bytes2', [b'ab', b'cd'])
         assert (a == b'ab').tolist() == [True, False]

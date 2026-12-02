@@ -1135,11 +1135,12 @@ class Array:
             # so that `in`, dict lookups and unittest comparisons keep working. Note that a
             # bare try/except wouldn't do here, as Array(dtype, None) is a valid empty Array.
             return NotImplemented
-        try:
-            other = self.__class__(self.dtype, other)
-        except (TypeError, ValueError):
-            return NotImplemented
-        return self._apply_op_between_arrays(op, other, is_comparison=True)
+        if len(self) != len(other):
+            raise ValueError(f"Cannot compare element-wise with different lengths ({len(self)} and {len(other)}). "
+                             "Use equals() method to compare Arrays for a single boolean result.")
+        # Compare the original values: packing them into self.dtype first can round
+        # floats or reject values outside the dtype's range before comparing them.
+        return self.__class__('bool', map(op, self.to_list(), other))
 
     def __eq__(self, other: Any) -> Array:
         return self._eq_ne(operator.eq, other)

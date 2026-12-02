@@ -7,6 +7,9 @@ This is a bug fix release, with several minor edge cases fixed.
 
 #### Fixes
 
+* `Array` comparisons with a list, tuple or `array.array` now compare the original values
+  instead of packing them into the Array's dtype, which could round floats before comparing
+  or return a single boolean for values outside the dtype's range.
 * Fixed extended slice assignment from an `Array` sharing the same data, when using the
   'bits' dtype, so values aren't overwritten before they are read. (#370, @KennyMcSimpson)
 * Fixed `Array.count()` raising `OverflowError` for integers too large to convert

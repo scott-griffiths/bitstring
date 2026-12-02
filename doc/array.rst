@@ -458,6 +458,8 @@ Note that they always produce an ``Array`` of :attr:`~Array.dtype` ``'bool'``, i
 To test the boolean equality of two Arrays use the :meth:`~Array.equals` method instead.
 
 ``==`` and ``!=`` also accept a list, tuple or ``array.array`` of values, and follow the usual Python rules against anything they can't compare, so ``a == None`` is just ``False``.
+Sequence values are compared directly, without converting them to the Array's dtype.
+For example, ``Array('f16', [1.0]) == [1.0001]`` produces ``Array('bool', [False])``.
 
 .. method:: Array.__eq__(self, other: int | float | str | BitsType | Array) -> Array
 
