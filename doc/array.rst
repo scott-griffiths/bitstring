@@ -269,6 +269,18 @@ Methods
     If a file object is given the items are read from its current file position.
     If *n* is specified then exactly that many items are read, and an :exc:`EOFError` is raised if there is not enough data. Otherwise as many whole items as possible are read. Short reads from a binary stream are collected until the requested number of items is available or the stream reaches EOF.
 
+    The file position advances by whole bytes. If the last item ends partway through a byte, the remaining bits in that byte are discarded.
+    Read items that share a byte in a single call to keep them all. ::
+
+        >>> from io import BytesIO
+        >>> f = BytesIO(b'\x12\x34')
+        >>> Array.from_file('u4', f, n=1).to_list()
+        [1]
+        >>> f.tell()
+        1
+        >>> Array.from_file('u4', f).to_list()
+        [3, 4]
+
 .. classmethod:: Array.from_zeros(dtype: str | Dtype, n: int, /) -> Array
 
     Create a new ``Array`` containing *n* zeroed items. ::
