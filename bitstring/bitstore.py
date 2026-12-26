@@ -143,13 +143,13 @@ class _BitStoreBase:
 
     @classmethod
     def from_buffer(cls, buffer, /, offset: int | None, length: int | None) -> Self:
-        mv = _validated_buffer(buffer, offset, length)
-        offset = offset or 0
-        # Only the bytes covering the wanted bits are passed on, so that for a memory
-        # mapped file just that part gets read, rather than the whole of the file.
-        byte_end = mv.nbytes if length is None else (offset + length + 7) // 8
-        mv = mv.cast('B')[offset // 8: byte_end]
-        return cls.from_bytes(mv, offset=offset % 8, length=length)
+        with _validated_buffer(buffer, offset, length) as mv:
+            offset = offset or 0
+            # Only the bytes covering the wanted bits are passed on, so that for a memory
+            # mapped file just that part gets read, rather than the whole of the file.
+            byte_end = mv.nbytes if length is None else (offset + length + 7) // 8
+            with mv.cast('B') as byte_mv, byte_mv[offset // 8: byte_end] as chunk:
+                return cls.from_bytes(chunk, offset=offset % 8, length=length)
 
     def to_bytes(self) -> bytes:
         return self.tibs.to_padded_bytes()

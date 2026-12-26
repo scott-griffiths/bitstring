@@ -59,6 +59,9 @@ This is a bug fix release, with several minor edge cases fixed.
   NumPy integer arrays.
 * Fixed `Array.from_file(..., n=...)` reporting premature EOF after a short read
   from a binary stream that still has more data.
+* Fixed `Bits.from_file()`, `BitArray.from_file()`, and `Reader.from_file()` accepting
+  negative `offset` values on seeked file objects, leaving the underlying `mmap` open,
+  and resetting a seeked file object's position on Windows.
 
 #### Performance
 
