@@ -8,6 +8,7 @@ import mmap
 import array
 import io
 import functools
+from contextlib import contextmanager
 from typing import Union, Any, BinaryIO, TextIO, overload, Self
 from collections.abc import Iterable, Iterator
 from tibs import Mutibs, Tibs
@@ -65,24 +66,70 @@ def _is_bit_pattern(value: Any) -> bool:
     return all(isinstance(x, bool) or (isinstance(x, numbers.Integral) and int(x) in (0, 1)) for x in value)
 
 
-def _open_file_source(source: str | pathlib.Path | BinaryIO) -> tuple[mmap.mmap, int, str | None]:
-    """Map a file path or binary file object for reading.
+@contextmanager
+def _open_file_source(source: str | pathlib.Path | BinaryIO) -> Iterator[tuple[mmap.mmap | bytes, int, str | None]]:
+    """Map a file path or binary file object for reading, closing the mmap on exit.
 
-    Returns the mmap, the bit offset of the file object's current position
-    (zero for paths) and the filename if constructed from a path.
+    Yields the mmap (or empty bytes for an empty file), the bit offset of the file
+    object's current position (zero for paths), and the filename if constructed from
+    a path. Restores a file object's position if creating the mapping moved it.
     """
     if isinstance(source, (str, pathlib.Path)):
         with open(pathlib.Path(source), 'rb') as f:
-            return _mmap_or_empty(f.fileno()), 0, f.name
+            m = _mmap_or_empty(f.fileno())
+            filename = f.name
+        try:
+            yield m, 0, filename
+        finally:
+            if not isinstance(m, bytes):
+                m.close()
+        return
     try:
         fileno = source.fileno()
-        base_bits = source.tell() * 8
+        base_pos = source.tell()
     except (AttributeError, OSError, ValueError):
         raise TypeError(
             f"from_file() needs a file path or a file object that is open on a real file, "
             f"but received a {type(source).__name__}. For in-memory streams use from_bytes() "
             f"instead, e.g. 'from_bytes(stream.getvalue())'.")
-    return _mmap_or_empty(fileno), base_bits, None
+    m = _mmap_or_empty(fileno)
+    try:
+        yield m, base_pos * 8, None
+    finally:
+        if not isinstance(m, bytes):
+            m.close()
+        if source.tell() != base_pos:
+            source.seek(base_pos)
+
+
+def _read_file_to_bitstore(
+    store_cls: type[ConstBitStore] | type[MutableBitStore],
+    source: str | pathlib.Path | BinaryIO,
+    length: int | None,
+    offset: int,
+) -> tuple[Any, str | None]:
+    """Validate offset/length and read bits from a file source into store_cls."""
+    if type(offset) is not int:
+        offset = validated_count(offset, "offset")
+    if offset < 0:
+        raise ValueError("Can't create bitstring with a negative offset.")
+    if length is not None:
+        if type(length) is not int:
+            length = validated_count(length, "length")
+        if length < 0:
+            raise ValueError("Can't create bitstring with a negative length.")
+    with _open_file_source(source) as (m, base_bits, filename):
+        total_offset = offset + base_bits
+        file_bits = len(m) * 8
+        if total_offset > file_bits:
+            raise ValueError(
+                f"The offset of {total_offset} bits is greater than the file length ({file_bits} bits)."
+            )
+        if length is not None and total_offset + length > file_bits:
+            raise ValueError(
+                f"Can't use a length of {length} bits and an offset of {total_offset} bits as file length is only {file_bits} bits."
+            )
+        return store_cls.from_buffer(m, total_offset, length), (filename if total_offset == 0 else None)
 
 
 def _mmap_or_empty(fileno: int) -> mmap.mmap | bytes:
@@ -711,17 +758,9 @@ class Bits:
 
         For file objects the bits are taken from the current file position onwards.
         """
-        m, base_bits, filename = _open_file_source(source)
-        offset += base_bits
-        file_bits = len(m) * 8
-        if offset > file_bits:
-            raise ValueError(f"The offset of {offset} bits is greater than the file length ({file_bits} bits).")
-        if length is not None and offset + length > file_bits:
-            raise ValueError(
-                f"Can't use a length of {length} bits and an offset of {offset} bits as file length is only {file_bits} bits.")
-        if offset == 0 and filename is not None:
+        self._bitstore, filename = _read_file_to_bitstore(ConstBitStore, source, length, offset)
+        if filename is not None:
             self._filename = filename
-        self._bitstore = ConstBitStore.from_buffer(m, offset, length)
 
     def _setbits(self, bs: BitsType, length: None = None) -> None:
         bs = Bits._create_from_bitstype(bs)

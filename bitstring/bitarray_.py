@@ -9,7 +9,7 @@ from typing import Any, BinaryIO, Self
 from collections.abc import Iterable
 from tibs import Mutibs, Tibs
 from bitstring import utils
-from bitstring.bits import Bits, BitsType, _open_file_source
+from bitstring.bits import Bits, BitsType, _read_file_to_bitstore
 from bitstring.helpers import validated_count
 
 import bitstring.dtypes
@@ -214,15 +214,7 @@ class BitArray(Bits):
         streams such as io.BytesIO use from_bytes() instead.
         """
         x = super().__new__(cls)
-        m, base_bits, _ = _open_file_source(source)
-        offset += base_bits
-        file_bits = len(m) * 8
-        if offset > file_bits:
-            raise ValueError(f"The offset of {offset} bits is greater than the file length ({file_bits} bits).")
-        if length is not None and offset + length > file_bits:
-            raise ValueError(
-                f"Can't use a length of {length} bits and an offset of {offset} bits as file length is only {file_bits} bits.")
-        x._bitstore = MutableBitStore.from_buffer(m, offset, length)
+        x._bitstore, _ = _read_file_to_bitstore(MutableBitStore, source, length, offset)
         return x
 
     @classmethod

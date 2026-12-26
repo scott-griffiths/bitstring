@@ -1,12 +1,13 @@
 #!/usr/bin/env python
 import pytest
 import io
+import mmap
 import sys
 import bitstring
 import array
 import os
 import re
-from bitstring import Bits, BitArray
+from bitstring import Bits, BitArray, Reader
 from tibs import Mutibs, Tibs
 from hypothesis import given
 import hypothesis.strategies as st
@@ -54,6 +55,74 @@ class TestCreation:
         with filename.open("rb") as f:
             f.seek(1)
             assert cls.from_file(f, offset=4, length=8) == "0x45"
+
+    @pytest.mark.parametrize("cls", [Bits, BitArray, Reader])
+    def test_from_file_rejects_negative_offset_and_length_on_seeked_file(self, cls, tmp_path):
+        filename = tmp_path / "neg.bin"
+        filename.write_bytes(b"\xaa\xbb\xcc\xdd")
+        with filename.open("rb") as f:
+            f.seek(2)
+            with pytest.raises(ValueError, match="negative offset"):
+                cls.from_file(f, offset=-8)
+            assert f.tell() == 2
+            with pytest.raises(ValueError, match="negative offset"):
+                cls.from_file(f, offset=-16)
+            assert f.tell() == 2
+            with pytest.raises(ValueError, match="negative length"):
+                cls.from_file(f, length=-1)
+            assert f.tell() == 2
+
+    @pytest.mark.parametrize("cls", [Bits, BitArray, Reader])
+    def test_from_file_preserves_file_position(self, cls, tmp_path):
+        filename = tmp_path / "pos.bin"
+        filename.write_bytes(b"\x12\x34\x56\x78")
+        with filename.open("rb") as f:
+            assert f.read(1) == b"\x12"
+            first = cls.from_file(f, length=8)
+            assert (first.bits if cls is Reader else first) == "0x34"
+            assert f.tell() == 1
+            second = cls.from_file(f, offset=8, length=8)
+            assert (second.bits if cls is Reader else second) == "0x56"
+            assert f.tell() == 1
+            with pytest.raises(ValueError):
+                cls.from_file(f, offset=100)
+            assert f.tell() == 1
+            assert f.read(1) == b"\x34"
+
+    @pytest.mark.parametrize("cls", [Bits, BitArray])
+    def test_from_file_closes_mmap(self, cls, tmp_path, monkeypatch):
+        mappings = []
+        real_mmap = mmap.mmap
+
+        def tracking_mmap(*args, **kwargs):
+            m = real_mmap(*args, **kwargs)
+            mappings.append(m)
+            return m
+
+        monkeypatch.setattr(mmap, "mmap", tracking_mmap)
+
+        filename = tmp_path / "close_ok.bin"
+        filename.write_bytes(b"\xaa\xbb\xcc\xdd")
+        assert cls.from_file(filename) == "0xaabbccdd"
+        with filename.open("rb") as f:
+            f.seek(1)
+            assert cls.from_file(f, length=8) == "0xbb"
+        assert len(mappings) == 2
+        assert all(m.closed for m in mappings)
+
+        err_file = tmp_path / "close_err.bin"
+        err_file.write_bytes(b"\xaa\xbb\xcc\xdd")
+        saved_errors = []
+        for kwargs in ({"offset": 100}, {"length": 100}):
+            try:
+                cls.from_file(err_file, **kwargs)
+            except ValueError as e:
+                saved_errors.append(e)
+        assert len(saved_errors) == 2
+        assert all(m.closed for m in mappings)
+        # On Windows an unclosed mmap kept alive by a traceback blocks unlinking.
+        err_file.unlink()
+        assert not err_file.exists()
 
     @pytest.mark.parametrize("cls", [Bits, BitArray])
     def test_from_file_rejects_in_memory_streams(self, cls):
